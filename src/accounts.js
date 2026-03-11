@@ -2,7 +2,11 @@
  * In-memory account store for the Mini Solana Validator.
  */
 
+const bs58 = require('bs58');
+
 const SYSTEM_PROGRAM_ID = '11111111111111111111111111111111';
+
+const bs58Encode = (buf) => (bs58.default ? bs58.default.encode(buf) : bs58.encode(buf));
 
 class AccountStore {
   constructor() {
@@ -64,29 +68,34 @@ class AccountStore {
     const TOKEN_PROGRAM_ID = 'TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA';
     const results = [];
 
+    if (!filter || typeof filter !== 'object') {
+      return results;
+    }
+
     for (const [pubkey, account] of this.accounts.entries()) {
       // Must be owned by Token Program
       if (account.owner !== TOKEN_PROGRAM_ID) continue;
       // Must have 165 bytes of data (token account)
       if (!account.data || account.data.length !== 165) continue;
 
-      const mint = account.data.slice(0, 32);
-      const tokenOwner = account.data.slice(32, 64);
-
-      // Import bs58 inline for comparison
-      const bs58 = require('bs58');
-
-      const tokenOwnerBase58 = bs58.default
-        ? bs58.default.encode(tokenOwner)
-        : bs58.encode(tokenOwner);
+      let tokenOwnerBase58;
+      try {
+        const tokenOwner = account.data.slice(32, 64);
+        tokenOwnerBase58 = bs58Encode(tokenOwner);
+      } catch (_) {
+        continue; // skip corrupted accounts
+      }
 
       if (tokenOwnerBase58 !== ownerPubkey) continue;
 
       if (filter.mint) {
-        const mintBase58 = bs58.default
-          ? bs58.default.encode(mint)
-          : bs58.encode(mint);
-        if (mintBase58 !== filter.mint) continue;
+        try {
+          const mint = account.data.slice(0, 32);
+          const mintBase58 = bs58Encode(mint);
+          if (mintBase58 !== filter.mint) continue;
+        } catch (_) {
+          continue;
+        }
       } else if (filter.programId) {
         if (account.owner !== filter.programId) continue;
       }
